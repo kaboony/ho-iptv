@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HO iptv player - Add Playlist</title>
+<style>
+:root { --bg:#020305; --card:#07090d; --line:#1c2028; --text:#ffffff; --muted:#c2c8c7; --acc:#c5b477; --ok:#22c55e; --bad:#ef4444; }
+*, *::before, *::after { box-sizing:border-box; }
+body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); padding:20px; }
+.wrap { max-width:520px; margin:0 auto; background:var(--card); border:1px solid var(--line); border-radius:24px; padding:22px; }
+.top { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
+.brand { font-size:20px; font-weight:800; }
+.lang-btn { background:#101319; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 12px; cursor:pointer; font-size:13px; }
+h1 { font-size:22px; margin:0 0 8px; }
+p { margin:0 0 16px; color:var(--muted); font-size:14px; line-height:1.5; }
+.field { margin-bottom:12px; }
+label { display:block; font-size:13px; color:var(--muted); margin-bottom:6px; }
+input { width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--line); background:#020305; color:var(--text); font-size:15px; }
+button.send { width:100%; margin-top:8px; padding:12px 16px; border:0; border-radius:10px; background:var(--acc); color:#020305; font-size:16px; font-weight:700; cursor:pointer; }
+.status { margin-top:14px; font-size:14px; min-height:20px; }
+.ok { color:var(--ok); }
+.bad { color:var(--bad); }
+button:disabled {opacity:.55;cursor:wait} input:focus {outline:2px solid var(--acc)} footer {text-align:center;color:var(--muted);font-size:12px;margin-top:20px} body {background:linear-gradient(150deg,#020305,#080b10);min-height:100vh}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="top">
+  <div class="brand">HO iptv player</div>
+  <button type="button" class="lang-btn" id="langBtn">العربية</button>
+</div>
+<h1 id="tTitle">Add a playlist to your TV</h1>
+<p id="tDesc">Type your IPTV login details and press Send. Scan the QR code on your TV first.</p>
+<form id="frm">
+  <div class="field"><label id="lM3u" for="m3u">M3U link (optional)</label><input id="m3u" type="url" placeholder="http://example.com:8080/get.php?username=...&password=..."></div>
+  <div class="field"><label id="lName" for="name">Name</label><input id="name" type="text" placeholder="My IPTV"></div>
+  <div class="field"><label id="lSrv" for="server">Server address</label><input id="server" type="url" placeholder="http://example.com:8080" required></div>
+  <div class="field"><label id="lUser" for="username">Username</label><input id="username" type="text" required></div>
+  <div class="field"><label id="lPass" for="password">Password</label><input id="password" type="password"></div>
+  <button type="submit" class="send" id="btnSend">Send to TV</button>
+</form>
+<div class="status" id="st" role="status" aria-live="polite"></div><footer>Hamza Omar Ali · HO IPTV Player</footer>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+<script>
+(function(){
+var ar = false;
+var i18n = {
+  langBtn: ['العربية', 'English'],
+  tTitle: ['Add a playlist to your TV', 'إضافة قائمة تشغيل إلى التلفاز'],
+  tDesc: ['Type your IPTV login details and press Send. Scan the QR code on your TV first.', 'امسح رمز QR من التلفاز أولاً ثم أدخل بيانات الاشتراك.'],
+  lM3u: ['M3U link (optional)', 'رابط M3U (اختياري)'],
+  lName: ['Name', 'اسم القائمة'],
+  lSrv: ['Server address', 'عنوان السيرفر'],
+  lUser: ['Username', 'اسم المستخدم'],
+  lPass: ['Password', 'كلمة المرور'],
+  btnSend: ['Send to TV', 'إرسال إلى التلفاز']
+};
+document.getElementById('langBtn').addEventListener('click', function(){
+  ar = !ar;
+  document.documentElement.lang = ar ? 'ar' : 'en';
+  document.documentElement.dir = ar ? 'rtl' : 'ltr';
+  Object.keys(i18n).forEach(function(id){ var el = document.getElementById(id); if (el) el.textContent = i18n[id][ar ? 1 : 0]; });
+});
+
+function unb64(s){
+  s=s.replace(/-/g,'+').replace(/_/g,'/'); while(s.length%4) s+='=';
+  var t=atob(s), b=new Uint8Array(t.length);
+  for (var i=0;i<t.length;i++) b[i]=t.charCodeAt(i);
+  return b;
+}
+function b64url(b){
+  var s=''; for (var i=0;i<b.length;i++) s+=String.fromCharCode(b[i]);
+  return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function utf8enc(str){
+  if (window.TextEncoder) return new TextEncoder().encode(str);
+  var esc = unescape(encodeURIComponent(str)), out = new Uint8Array(esc.length);
+  for (var i=0;i<esc.length;i++) out[i] = esc.charCodeAt(i);
+  return out;
+}
+document.getElementById('m3u').addEventListener('change', function(){
+  try {
+    var u = new URL(this.value.trim());
+    var srv = u.origin;
+    var usr = u.searchParams.get('username') || '';
+    var pwd = u.searchParams.get('password') || '';
+    if (srv) document.getElementById('server').value = srv;
+    if (usr) document.getElementById('username').value = usr;
+    if (pwd) document.getElementById('password').value = pwd;
+  } catch (e) {}
+});
+
+var hash = (location.hash || '').replace(/^#/, '');
+var dot = hash.indexOf('.');
+var topic = dot > 0 ? hash.slice(0, dot) : '';
+var keyB64 = dot > 0 ? hash.slice(dot + 1) : '';
+var st = document.getElementById('st');
+
+var config = {apiKey:"AIzaSyBoBisv2QfLljJrv0GrdwdZ072r_-K9OV8",authDomain:"ho-iptv.firebaseapp.com",databaseURL:"https://ho-iptv-default-rtdb.europe-west1.firebasedatabase.app",projectId:"ho-iptv",appId:"1:740165944974:web:304a73be0e8a6ddbceabdf"};
+var valid = /^[A-Za-z0-9_-]{32,128}$/.test(topic) && /^[A-Za-z0-9_-]{43}$/.test(keyB64);
+var btn = document.getElementById('btnSend');
+function status(en,arabic,cls){st.className='status '+(cls||'');st.textContent=ar?arabic:en;}
+if(!valid) status('Scan a new QR code from your TV.','امسح رمز QR جديد من التلفاز.','bad');
+document.getElementById('frm').addEventListener('submit', async function(e){
+ e.preventDefault();
+ if(!valid){status('Invalid pairing link.','رابط الربط غير صالح.','bad');return;}
+ btn.disabled=true;
+ try {
+ status('Sending encrypted playlist…','جاري إرسال الاشتراك المشفر…');
+ var server=new URL(document.getElementById('server').value.trim());
+ if(!/^https?:$/.test(server.protocol)) throw new Error('Invalid server');
+ var payload=JSON.stringify({t:topic,name:document.getElementById('name').value.trim()||'My IPTV',server:server.href.replace(/\/$/,''),username:document.getElementById('username').value.trim(),password:document.getElementById('password').value});
+ var key=await crypto.subtle.importKey('raw',unb64(keyB64),'AES-GCM',false,['encrypt']);
+ var nonce=crypto.getRandomValues(new Uint8Array(12));
+ var cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce,additionalData:utf8enc(topic)},key,utf8enc(payload));
+ if(!firebase.apps.length) firebase.initializeApp(config);
+ await firebase.auth().setPersistence(firebase.auth.Auth.Persistence.NONE);
+ if(!firebase.auth().currentUser) await firebase.auth().signInAnonymously();
+ await firebase.database().ref('pairings/'+topic+'/message').set({sender:firebase.auth().currentUser.uid,nonce:b64url(nonce),cipher:b64url(new Uint8Array(cipher))});
+ status('Encrypted playlist uploaded. Waiting for TV confirmation.','تم رفع الاشتراك مشفراً. في انتظار تأكيد التلفاز.','ok');
+ document.getElementById('frm').reset();
+ } catch(err){status('Send failed. Check pairing and Firebase rules.','تعذر الإرسال. تحقق من الربط وقواعد Firebase.','bad');}
+ finally {btn.disabled=false;}
+});
+})();
+</script>
+</body>
+</html>
